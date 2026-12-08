@@ -4,3 +4,7 @@ export const SLOT_HOLD_LOBBY_MS = 60_000;
 export const ROOM_EMPTY_TTL_MS = 120_000;
 export const POINTER_HZ = 30;
 export const ROOM_CODE_LEN = 4;
+export const PLAYER_COLORS = ["orange", "sky", "green", "pink"] as const;
+export const ROOM_PHASES = ["lobby", "countdown", "playing", "results"] as const;
+export const GAMES = ["fruit-slash", "target-rush"] as const;
+export const MODES = ["party", "coop"] as const;
