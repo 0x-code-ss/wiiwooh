@@ -9,8 +9,8 @@ const emit = (s: Socket, ev: string, data: unknown) => new Promise<any>((res) =>
 const host = io(url);
 const phone = io(url);
 const got: any[] = [];
-host.on(EVENTS.inputPointer, (d) => got.push(["pointer", d]));
-host.on(EVENTS.inputAction, (d) => got.push(["action", d]));
+host.on(EVENTS.inputPointer, (d: unknown) => got.push(["pointer", d]));
+host.on(EVENTS.inputAction, (d: unknown) => got.push(["action", d]));
 
 const created = await emit(host, EVENTS.roomCreate, {});
 assert.ok(created.ok && created.code, "room created");
@@ -32,11 +32,17 @@ assert.equal(got.filter((g) => g[0] === "action").length, 1, "duplicate fire dro
 assert.equal((await emit(phone, EVENTS.roomStart, { game: "fruit-slash" })).error, "not_host");
 assert.ok((await emit(host, EVENTS.gameResult, { results: [{ playerId: joined.playerId, score: 10, disconnected: false }] })).ok);
 assert.ok((await emit(host, EVENTS.roomBackToLobby, {})).ok);
-
+phone.disconnect();
 await wait(200);
-process.exit(0);console.log("✅ smoke test passed");
 
-assert.equal(again.playerId, joined.playerId, "token reclaims the same slot");
 const phone2 = io(url);
-const again = await emit(phone2, EVENTS.playerJoin, { roomCode: created.code, name: "x", color: "pink", token: joined.token });
+const again = await emit(phone2, EVENTS.playerJoin, {
+  roomCode: created.code,
+  name: "x",
+  color: "pink",
+  token: joined.token,
+});
+assert.equal(again.playerId, joined.playerId, "token reclaims the same slot");
 
+console.log("✅ smoke test passed");
+process.exit(0);

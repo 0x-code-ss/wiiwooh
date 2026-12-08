@@ -8,7 +8,8 @@ import {
 import { joinRoom, snapshot, startBlocker, type Player, type Room, type Rooms } from "./rooms";
 
 type Schema<T> = { safeParse(v: unknown): { success: true; data: T } | { success: false } };
-const reply = (ack: unknown, res: Ack) => typeof ack === "function" && ack(res);
+const reply = <T extends object>(ack: unknown, res: Ack<T>) =>
+  typeof ack === "function" && ack(res);
 void ActionRelay; // contract is used by the host client; kept imported for later use
 
 export function registerHandlers(io: Server, rooms: Rooms) {
