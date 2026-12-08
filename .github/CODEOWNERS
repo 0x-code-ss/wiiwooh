@@ -1,0 +1,5 @@
+# Replace shawarma-ship-it with your GitHub username
+*                     @shawarma-ship-it
+/packages/shared/     @shawarma-ship-it
+/apps/server/         @shawarma-ship-it
+/.github/             @shawarma-ship-it

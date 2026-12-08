@@ -1,0 +1,44 @@
+name: Task
+description: A contributor task (maintainers use this)
+title: "[Issue #] "
+body:
+  - type: input
+    id: tags
+    attributes:
+      label: Tags, points, difficulty, category
+      placeholder: "Open-for-all, 10 points, Beginner, Assets"
+    validations:
+      required: true
+  - type: input
+    id: needs
+    attributes:
+      label: Needs first
+      placeholder: "scaffold merged"
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What to do
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files you may touch
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output
+    validations:
+      required: true
+  - type: textarea
+    id: pr
+    attributes:
+      label: PR rules
