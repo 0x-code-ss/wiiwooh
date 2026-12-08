@@ -8,3 +8,4 @@ export const PLAYER_COLORS = ["orange", "sky", "green", "pink"] as const;
 export const ROOM_PHASES = ["lobby", "countdown", "playing", "results"] as const;
 export const GAMES = ["fruit-slash", "target-rush"] as const;
 export const MODES = ["party", "coop"] as const;
+export const COUNTDOWN_MS = 3000;

@@ -8,7 +8,9 @@
   "workspaces": [
     "apps/*",
     "packages/*"
-  ],
+],
+    "overrides" :{ "ws": "^8.23.1" },
+  
   "scripts": {
     "dev": "concurrently -n server,web -c blue,green \"npm run dev -w @wiiwooh/server\" \"npm run dev -w @wiiwooh/web\"",
     "build": "npm run build --workspaces --if-present",

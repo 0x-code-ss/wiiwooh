@@ -55,6 +55,7 @@ export const RoomStatePayload = z.object({
 export const PlayerJoined = z.object({ playerId: id, token: id });
 export const HostStatus = z.object({ connected: z.boolean() });
 export const ErrorPayload = z.object({ code: z.string(), message: z.string() });
+export const Empty = z.object({}).strict();
 
 // relayed to host: same payload plus playerId
 export const PointerRelay = InputPointer.extend({ playerId: id });
@@ -74,3 +75,4 @@ export type PlayerPublic = z.infer<typeof PlayerPublic>;
 export type RoomStatePayload = z.infer<typeof RoomStatePayload>;
 export type PointerRelay = z.infer<typeof PointerRelay>;
 export type ActionRelay = z.infer<typeof ActionRelay>;
+
