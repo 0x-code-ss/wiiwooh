@@ -6,7 +6,7 @@ import { useHostRoom } from "../hooks/useHostRoom";
 const MIN_TO_START = 1;
 
 export default function HostPage() {
-  const { code, joinUrl, players } = useHostRoom();
+  const { code, joinUrl, players, error } = useHostRoom();
   const readyCount = players.filter((p) => p.ready).length;
   const allReady = players.length > 0 && readyCount === players.length;
   const canStart = readyCount >= MIN_TO_START;
@@ -17,6 +17,7 @@ export default function HostPage() {
       <span className="mt-5 rounded-full bg-pill px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted">
         {allReady ? `${players.length} / ${players.length} ready` : `${players.length} / ${MAX_PLAYERS} players`}
       </span>
+   {error && <p className="mt-3 text-sm text-muted">{error}</p>}
 
       <section className="mt-14 grid w-full grid-cols-4 gap-6">
         {Array.from({ length: MAX_PLAYERS }, (_, i) => (
