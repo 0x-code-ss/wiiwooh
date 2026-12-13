@@ -4,7 +4,7 @@
 
 wiiwooh is a browser-based motion arcade. Open the host page on a computer, scan the QR code (or type the room code) on your phone, and your phone becomes a motion controller. No app to install. Up to 4 players per room.
 
-> Inspired by [OpenWii](https://github.com/pattssun/openwii). This is an independent fan project and is not affiliated with or endorsed by Nintendo.
+
 
 ## Status
 
