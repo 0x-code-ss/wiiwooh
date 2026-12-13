@@ -1,47 +1,75 @@
 # Setup
 
-> Commands below become available once the project scaffold is merged. Until then this page is a preview.
-
 ## Requirements
 
 - Node.js 22+ (`nvm use` reads `.nvmrc`)
 - Git
-- A computer and a motion-capable phone on the **same Wi-Fi** (not a guest or isolated network)
-- OpenSSL (used to create the local HTTPS certificate)
+- For phones: a motion-capable phone on the **same Wi-Fi** as your computer (not a guest or isolated network) and [mkcert](https://github.com/FiloSottile/mkcert)
 
 ## 1. Get the code
 
+Fork the repo, then clone **your fork**:
 ```bash
 git clone https://github.com/<your-username>/wiiwooh.git
 cd wiiwooh
+npm ci
 ```
-(Contributors clone **their fork**. See CONTRIBUTING.md.)
 
-## 2. Install and run
+## 2. Run
 
 ```bash
-npm ci
 npm run dev
 ```
+This starts the room server (port 3001) and the web app (port 5173).
 
-This starts the server and the web app together.
+| Page | URL |
+|---|---|
+| Host screen | `https://localhost:5173/host` |
+| Mock controller (no phone) | `https://localhost:5173/dev/mock` |
+| Host with fake players | `https://localhost:5173/host?mock=1` |
 
-## 3. Open the host
+Without certificates the app falls back to plain `http://`. That is fine for `/host` and `/dev/mock`, but **phones will not give motion data over HTTP**.
 
-Open the HTTPS address printed in the terminal on your computer (for example `https://localhost:8443/host`).
+## No phone? Use the mock
 
-## 4. Join from a phone
+`/dev/mock` runs the game view locally and feeds it from your mouse and keyboard:
 
-1. Scan the QR code on the host screen, or open the **LAN address** printed in the terminal and enter the room code.
-2. Accept the certificate warning (self-signed certificate).
-3. Tap **Enable Motion Controls** and allow access.
-4. Hold the phone in landscape and tap **Calibrate**.
+| Input | Mock |
+|---|---|
+| Pointer | Move the mouse |
+| Fire | Click |
+| Swing | Space (direction from your last mouse movement) |
+| Switch player | Keys 1 to 4 |
 
-Do not use `localhost` on the phone. Use the computer's LAN address.
+Most game and UI issues can be finished without ever touching a phone.
 
-## No phone? Use the mock input
+## Testing on a real phone (HTTPS)
 
-Open `/dev/mock` on the host to send simulated pointer and swing inputs from the mouse and keyboard. Game work does not need a phone.
+Phone motion sensors only work on HTTPS. We use mkcert to make a certificate your phone trusts.
+
+1. **Install mkcert** and create your local CA (once):
+   - Windows: `winget install FiloSottile.mkcert`
+   - macOS: `brew install mkcert`
+   - Linux: install `mkcert` and `libnss3-tools` from your package manager
+   ```bash
+   mkcert -install
+   ```
+2. **Find your computer's LAN IP:** Windows `ipconfig`, macOS/Linux `ifconfig` or `ip a`. Use the Wi-Fi adapter, not WSL, Docker or VPN.
+3. **Create the certificate** in the repo root (replace the IP):
+   ```bash
+   mkdir certs
+   mkcert -key-file certs/dev-key.pem -cert-file certs/dev.pem localhost 127.0.0.1 192.168.1.23
+   ```
+   `certs/` is git-ignored. **Never commit certificates or keys.**
+4. **Trust the CA on your phone.** Run `mkcert -CAROOT` and take `rootCA.pem` from that folder to your phone (email or cloud drive). **Never share `rootCA-key.pem`.**
+   - **iPhone:** open the file in Mail or Safari, install the profile in Settings, then turn on full trust in *Settings → General → About → Certificate Trust Settings*. (Tested.)
+   - **Android:** *Settings → Security → Install a certificate → CA certificate*. (Not yet tested. Reports welcome!)
+5. Restart `npm run dev`, open `/host`, and **scan the QR code**. It already contains your LAN IP.
+6. Tap **Enable Motion Controls** and allow access.
+
+If the QR shows the wrong IP, start with an override: `HOST_IP=192.168.1.23 npm run dev` (PowerShell: `$env:HOST_IP="192.168.1.23"; npm run dev`).
+
+Your IP changes when you switch networks. Re-run step 3 with the new IP.
 
 ## Scripts
 
@@ -55,6 +83,10 @@ Open `/dev/mock` on the host to send simulated pointer and swing inputs from the
 
 ## Troubleshooting
 
-- **Phone cannot connect:** same Wi-Fi? Allow Node.js through the firewall. Avoid guest networks.
-- **Motion does not work:** the page must be HTTPS and permission must be granted. iPhone Safari asks only after a tap.
-- **Certificate warning every time:** expected with a self-signed certificate.
+| Problem | Fix |
+|---|---|
+| Phone cannot reach the page | Same Wi-Fi? Allow Node.js through the firewall (Private networks). Campus Wi-Fi often isolates devices: try a phone hotspot |
+| Page loads but motion values stay frozen | Not HTTPS, or the CA is not trusted, or permission was not granted from a tap |
+| iPhone does not list the certificate in Trust Settings | You installed a leaf certificate. Install mkcert's `rootCA.pem` |
+| Port already in use | An old `npm run dev` is still running. Stop it with Ctrl+C |
+| TypeScript error about `erasableSyntaxOnly` | No constructor parameter properties, `enum` or `namespace`. Declare fields normally |

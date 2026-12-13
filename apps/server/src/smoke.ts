@@ -3,12 +3,23 @@ import { io, type Socket } from "socket.io-client";
 import { EVENTS } from "@wiiwooh/shared";
 
 const url = "http://localhost:3001";
+
+/** Loose shape of every server ack; each field is optional because it depends on the event. */
+type Reply = {
+  ok?: boolean;
+  error?: string;
+  code?: string;
+  hostToken?: string;
+  playerId?: string;
+  token?: string;
+};
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const emit = (s: Socket, ev: string, data: unknown) => new Promise<any>((res) => s.emit(ev, data, res));
+const emit = (s: Socket, ev: string, data: unknown) => new Promise<Reply>((res) => s.emit(ev, data, res));
 
 const host = io(url);
 const phone = io(url);
-const got: any[] = [];
+const got: [string, unknown][] = [];
 host.on(EVENTS.inputPointer, (d: unknown) => got.push(["pointer", d]));
 host.on(EVENTS.inputAction, (d: unknown) => got.push(["action", d]));
 
@@ -30,7 +41,9 @@ assert.equal(got.filter((g) => g[0] === "pointer").length, 1, "pointer relayed")
 assert.equal(got.filter((g) => g[0] === "action").length, 1, "duplicate fire dropped");
 
 assert.equal((await emit(phone, EVENTS.roomStart, { game: "fruit-slash" })).error, "not_host");
-assert.ok((await emit(host, EVENTS.gameResult, { results: [{ playerId: joined.playerId, score: 10, disconnected: false }] })).ok);
+assert.ok(
+  (await emit(host, EVENTS.gameResult, { results: [{ playerId: joined.playerId, score: 10, disconnected: false }] })).ok,
+);
 assert.ok((await emit(host, EVENTS.roomBackToLobby, {})).ok);
 phone.disconnect();
 await wait(200);

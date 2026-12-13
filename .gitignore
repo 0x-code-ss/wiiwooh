@@ -1,7 +1,7 @@
 
 *.pem
 certs/
-,env*
+.env*
 
 # Logs
 logs
