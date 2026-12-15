@@ -1,6 +1,6 @@
 import type { Server } from "socket.io";
 import {
-  ActionRelay, Empty, EVENT_PHASES, EVENTS, GameResult, InputAction, InputPointer,
+  ActionRelay, Empty, Eventname , EVENT_PHASES, EVENTS, GameResult, InputAction, InputPointer,
   COUNTDOWN_MS, HOST_GRACE_MS, POINTER_HZ, SLOT_HOLD_LOBBY_MS,
   PlayerJoin, PlayerStatus, RoomCreate, RoomKick, RoomSetMode, RoomStart,
   type Ack,
@@ -41,7 +41,7 @@ export function registerHandlers(io: Server, rooms: Rooms) {
 
   io.on("connection", (socket) => {
     const on = <T>(
-      event: string,
+      event: Eventname,
       schema: Schema<T>,
       role: "host" | "player",
       fn: (room: Room, data: T, player: Player | undefined) => Ack | void
