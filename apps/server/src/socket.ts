@@ -12,12 +12,39 @@ const reply = <T extends object>(ack: unknown, res: Ack<T>) =>
   typeof ack === "function" && ack(res);
 void ActionRelay; // contract is used by the host client; kept imported for later use
 
-export function registerHandlers(io: Server, rooms: Rooms) {
-  const broadcast = (room: Room) => io.to(room.code).emit(EVENTS.roomState, snapshot(room));
+export function registerHandlers(
+  io: Server,
+  rooms: Rooms,
+  slotHoldMs = SLOT_HOLD_LOBBY_MS
+) {  const broadcast = (room: Room) => io.to(room.code).emit(EVENTS.roomState, snapshot(room));
   const clearPendingPointer = (player: Player) => {
   clearTimeout(player.pointerTimer);
   player.pointerTimer = undefined;
   player.pendingPointer = undefined;
+};
+const schedulePlayerHold = (room: Room, player: Player) => {
+  clearTimeout(player.holdTimer);
+  player.holdTimer = undefined;
+
+  if (player.connected || room.phase !== "lobby") return;
+
+  const timer = setTimeout(() => {
+    if (
+      rooms.get(room.code) !== room ||
+      room.players.get(player.id) !== player ||
+      player.connected ||
+      room.phase !== "lobby" ||
+      player.holdTimer !== timer
+    ) {
+      return;
+    }
+
+    player.holdTimer = undefined;
+    room.players.delete(player.id);
+    broadcast(room);
+  }, slotHoldMs);
+
+  player.holdTimer = timer;
 };
 const schedulePointerRelay = (room: Room, player: Player) => {
   if (player.pointerTimer || !player.pendingPointer) return;
@@ -72,12 +99,10 @@ const schedulePointerRelay = (room: Room, player: Player) => {
     room.active.clear();
     room.players.forEach(clearPendingPointer);
     for (const p of room.players.values()) {
-      if (p.connected || p.holdTimer) continue;
-      p.holdTimer = setTimeout(() => {
-        room.players.delete(p.id);
-        broadcast(room);
-      }, SLOT_HOLD_LOBBY_MS);
-    }
+  if (!p.connected) {
+    schedulePlayerHold(room, p);
+   }
+  }
   };
 
   io.on("connection", (socket) => {
@@ -202,9 +227,11 @@ const schedulePointerRelay = (room: Room, player: Player) => {
       room.phase = "countdown";
       room.active = new Set([...room.players.values()].filter((p) => p.connected).map((p) => p.id));
       room.players.forEach((p) => {
-      clearPendingPointer(p);
-      p.lastSeq = -1;
-    });
+  clearPendingPointer(p);
+  clearTimeout(p.holdTimer);
+  p.holdTimer = undefined;
+  p.lastSeq = -1;
+});
 
     broadcast(room);
       room.countdownTimer = setTimeout(() => {
@@ -256,11 +283,8 @@ const schedulePointerRelay = (room: Room, player: Player) => {
       player.socketId = null;
       clearPendingPointer(player);
       room.active.delete(player.id); // removed from the running round immediately
-      if (room.phase === "lobby") {
-        player.holdTimer = setTimeout(() => {
-          room.players.delete(player.id);
-          broadcast(room);
-        }, SLOT_HOLD_LOBBY_MS);
+     if (room.phase === "lobby") {
+  schedulePlayerHold(room, player);
       }
       broadcast(room);
     });

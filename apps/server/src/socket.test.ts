@@ -35,6 +35,7 @@ const waitForRoomState = (
   });
 
 const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const TEST_SLOT_HOLD_MS = 100;
 
 describe("socket player reconnection cleanup", () => {
   let httpServer: HttpServer;
@@ -61,7 +62,7 @@ describe("socket player reconnection cleanup", () => {
     rooms = new Rooms();
     httpServer = createServer();
     io = new Server(httpServer);
-    registerHandlers(io, rooms);
+    registerHandlers(io, rooms, TEST_SLOT_HOLD_MS);
     await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", () => resolve()));
     const { port } = httpServer.address() as AddressInfo;
     url = ["http:", "//127.0.0.1:", String(port)].join("");
@@ -77,6 +78,94 @@ describe("socket player reconnection cleanup", () => {
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     }
   });
+  it("removes a disconnected player after the lobby hold period expires", async () => {
+  const host = await connectClient();
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const player = await connectClient();
+  const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "Hold Test",
+    color: "green",
+  });
+  if (!joined.ok) throw new Error(joined.error);
+
+  const disconnectedStatePromise = waitForRoomState(
+    host,
+    (state) => state.players.some((p) => p.id === joined.playerId && !p.connected)
+  );
+
+  player.disconnect();
+  await disconnectedStatePromise;
+
+  const removedStatePromise = waitForRoomState(
+    host,
+    (state) => !state.players.some((p) => p.id === joined.playerId),
+    2000
+  );
+
+  const removedState = await removedStatePromise;
+  expect(removedState.players.some((p) => p.id === joined.playerId)).toBe(false);
+});
+
+it("preserves a player who reconnects before the lobby hold period expires", async () => {
+  const host = await connectClient();
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const oldClient = await connectClient();
+  const joined = await emitAck<JoinAck>(oldClient, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "Reconnect",
+    color: "green",
+  });
+  if (!joined.ok) throw new Error(joined.error);
+
+  const disconnectedStatePromise = waitForRoomState(
+    host,
+    (state) => state.players.some((p) => p.id === joined.playerId && !p.connected)
+  );
+
+  oldClient.disconnect();
+  await disconnectedStatePromise;
+
+  await waitMs(30);
+
+  const newClient = await connectClient();
+  const reconnectedStatePromise = waitForRoomState(
+    host,
+    (state) => state.players.some((p) => p.id === joined.playerId && p.connected)
+  );
+
+  const reclaimed = await emitAck<JoinAck>(newClient, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "Reconnect",
+    color: "green",
+    token: joined.token,
+  });
+
+  expect(reclaimed.ok).toBe(true);
+  if (!reclaimed.ok) throw new Error(reclaimed.error);
+
+  await reconnectedStatePromise;
+
+  // Wait beyond the original hold period.
+  await waitMs(TEST_SLOT_HOLD_MS + 50);
+
+  const statePromise = waitForRoomState(
+    host,
+    (state) => state.mode === "coop"
+  );
+
+  const modeAck = await emitAck<Ack>(host, EVENTS.roomSetMode, {
+    mode: "coop",
+  });
+  expect(modeAck.ok).toBe(true);
+
+  const state = await statePromise;
+  expect(state.players.some((p) => p.id === joined.playerId && p.connected)).toBe(true);
+});
 
   it("removes the previous live socket from the room, clears its data, and stops room:state broadcasts to it", async () => {
     const host = await connectClient();
