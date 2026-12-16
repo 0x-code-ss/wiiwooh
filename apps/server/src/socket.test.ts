@@ -333,6 +333,38 @@ describe("socket player reconnection cleanup", () => {
     expect(state.mode).toBe("coop");
   });
 
+it("preserves the room when the host reconnects during the grace period", async () => {
+  const host = await connectClient();
+
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const originalRoom = rooms.get(created.code);
+  expect(originalRoom).toBeDefined();
+
+  host.disconnect();
+  await waitMs(50);
+
+  expect(originalRoom?.hostSocketId).toBeNull();
+  expect(originalRoom?.hostTimer).toBeDefined();
+
+  const reconnectedHost = await connectClient();
+
+  const reclaimed = await emitAck<CreateAck>(
+    reconnectedHost,
+    EVENTS.roomCreate,
+    { hostToken: created.hostToken }
+  );
+
+  expect(reclaimed.ok).toBe(true);
+  if (!reclaimed.ok) throw new Error(reclaimed.error);
+
+  expect(reclaimed.code).toBe(created.code);
+  expect(rooms.get(created.code)).toBe(originalRoom);
+  expect(originalRoom?.hostSocketId).toBe(reconnectedHost.id);
+  expect(originalRoom?.hostTimer).toBeUndefined();
+});
+
 it("relays a player's first pointer sample to the host with the player ID", async () => {
   const host = await connectClient();
   const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});

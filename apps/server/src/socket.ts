@@ -112,7 +112,9 @@ const schedulePointerRelay = (room: Room, player: Player) => {
       let room = p.data.hostToken ? rooms.byHostToken(p.data.hostToken) : undefined;
       if (room) {
         clearTimeout(room.hostTimer);
+        room.hostTimer = undefined;
         room.hostSocketId = socket.id;
+        
         if (room.phase !== "lobby") enterLobby(room); // running game aborts to lobby
       } else {
         room = rooms.create(socket.id);
@@ -232,7 +234,20 @@ const schedulePointerRelay = (room: Room, player: Player) => {
       if (room.hostSocketId === socket.id) {
         room.hostSocketId = null;
         io.to(room.code).emit(EVENTS.hostStatus, { connected: false });
-        room.hostTimer = setTimeout(() => destroyRoom(room), HOST_GRACE_MS);
+        const hostTimer = setTimeout(() => {
+       if (
+          rooms.get(room.code) !== room ||
+          room.hostSocketId !== null ||
+          room.hostTimer !== hostTimer
+          )    {
+           return;
+         }
+
+          room.hostTimer = undefined;
+          destroyRoom(room);
+        },  HOST_GRACE_MS);
+
+       room.hostTimer = hostTimer;
         return;
       }
       const player = room.players.get(socket.data.playerId);
