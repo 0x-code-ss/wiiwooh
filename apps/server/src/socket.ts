@@ -14,11 +14,51 @@ void ActionRelay; // contract is used by the host client; kept imported for late
 
 export function registerHandlers(io: Server, rooms: Rooms) {
   const broadcast = (room: Room) => io.to(room.code).emit(EVENTS.roomState, snapshot(room));
+  const clearPendingPointer = (player: Player) => {
+  clearTimeout(player.pointerTimer);
+  player.pointerTimer = undefined;
+  player.pendingPointer = undefined;
+};
+const schedulePointerRelay = (room: Room, player: Player) => {
+  if (player.pointerTimer || !player.pendingPointer) return;
 
+  const delay = Math.max(
+    0,
+    1000 / POINTER_HZ - (Date.now() - player.lastPointerAt)
+  );
+
+  player.pointerTimer = setTimeout(() => {
+    player.pointerTimer = undefined;
+
+    const data = player.pendingPointer;
+    player.pendingPointer = undefined;
+
+    if (
+      !data ||
+      !player.connected ||
+      !player.socketId ||
+      !room.hostSocketId ||
+      room.phase !== "playing" ||
+      !room.active.has(player.id)
+    ) {
+      return;
+    }
+
+    player.lastPointerAt = Date.now();
+
+    io.to(room.hostSocketId).emit(EVENTS.inputPointer, {
+      ...data,
+      playerId: player.id,
+    });
+  }, delay);
+};
   const destroyRoom = (room: Room) => {
     clearTimeout(room.hostTimer);
     clearTimeout(room.countdownTimer);
-    room.players.forEach((p) => clearTimeout(p.holdTimer));
+    room.players.forEach((p) => {
+    clearPendingPointer(p);
+    clearTimeout(p.holdTimer);
+});
     io.to(room.code).emit(EVENTS.error, { code: "room_closed", message: "The host did not return." });
     io.in(room.code).socketsLeave(room.code);
     rooms.delete(room.code);
@@ -30,6 +70,7 @@ export function registerHandlers(io: Server, rooms: Rooms) {
     room.phase = "lobby";
     room.game = undefined;
     room.active.clear();
+    room.players.forEach(clearPendingPointer);
     for (const p of room.players.values()) {
       if (p.connected || p.holdTimer) continue;
       p.holdTimer = setTimeout(() => {
@@ -118,12 +159,11 @@ export function registerHandlers(io: Server, rooms: Rooms) {
     });
 
     on(EVENTS.inputPointer, InputPointer, "player", (room, d, player) => {
-      if (!room.hostSocketId || !room.active.has(player!.id)) return;
-      const now = Date.now();
-      if (now - player!.lastPointerAt < 1000 / POINTER_HZ) return; // rate cap
-      player!.lastPointerAt = now;
-      io.to(room.hostSocketId).emit(EVENTS.inputPointer, { ...d, playerId: player!.id });
-    });
+  if (!room.hostSocketId || !room.active.has(player!.id)) return;
+
+  player!.pendingPointer = d;
+  schedulePointerRelay(room, player!);
+});
 
     on(EVENTS.inputAction, InputAction, "player", (room, d, player) => {
       if (!room.hostSocketId || !room.active.has(player!.id)) return;
@@ -142,6 +182,7 @@ export function registerHandlers(io: Server, rooms: Rooms) {
     on(EVENTS.roomKick, RoomKick, "host", (room, d) => {
       const p = room.players.get(d.playerId);
       if (!p) return { ok: false, error: "no_such_player" };
+      clearPendingPointer(p);
       clearTimeout(p.holdTimer);
       room.players.delete(p.id);
       if (p.socketId) {
@@ -158,8 +199,12 @@ export function registerHandlers(io: Server, rooms: Rooms) {
       room.game = d.game;
       room.phase = "countdown";
       room.active = new Set([...room.players.values()].filter((p) => p.connected).map((p) => p.id));
-      room.players.forEach((p) => (p.lastSeq = -1));
-      broadcast(room);
+      room.players.forEach((p) => {
+      clearPendingPointer(p);
+      p.lastSeq = -1;
+    });
+
+    broadcast(room);
       room.countdownTimer = setTimeout(() => {
         room.phase = "playing";
         broadcast(room);
@@ -194,6 +239,7 @@ export function registerHandlers(io: Server, rooms: Rooms) {
       if (!player || player.socketId !== socket.id) return; // stale socket after a reclaim
       player.connected = false;
       player.socketId = null;
+      clearPendingPointer(player);
       room.active.delete(player.id); // removed from the running round immediately
       if (room.phase === "lobby") {
         player.holdTimer = setTimeout(() => {

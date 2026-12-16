@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import {
   MAX_PLAYERS,
   ROOM_CODE_LEN,
+  type InputPointer,
   type PlayerJoin,
   type PlayerPublic,
   type RoomPhase,
@@ -21,6 +22,8 @@ export interface Player {
   socketId: string | null;
   lastSeq: number;
   lastPointerAt: number;
+  pendingPointer?: InputPointer;
+  pointerTimer?: NodeJS.Timeout;
   holdTimer?: NodeJS.Timeout;
 }
 

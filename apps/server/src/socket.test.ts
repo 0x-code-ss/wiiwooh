@@ -332,4 +332,307 @@ describe("socket player reconnection cleanup", () => {
     const state = await statePromise;
     expect(state.mode).toBe("coop");
   });
+
+it("relays a player's first pointer sample to the host with the player ID", async () => {
+  const host = await connectClient();
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const player = await connectClient();
+  const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "Pointer",
+    color: "orange",
+  });
+  if (!joined.ok) throw new Error(joined.error);
+
+  const ready = await emitAck<Ack>(player, EVENTS.playerStatus, {
+    motionReady: true,
+    portrait: true,
+  });
+  expect(ready.ok).toBe(true);
+
+  const playingPromise = waitForRoomState(
+    host,
+    (state) => state.state === "playing",
+    4000
+  );
+
+  const started = await emitAck<Ack>(host, EVENTS.roomStart, {
+    game: "fruit-slash",
+  });
+  expect(started.ok).toBe(true);
+
+  await playingPromise;
+
+  const pointerPromise = new Promise<{ x: number; y: number; playerId: string }>(
+    (resolve, reject) => {
+      const timer = setTimeout(() => {
+        host.off(EVENTS.inputPointer, handler);
+        reject(new Error("Timed out waiting for pointer relay"));
+      }, 1000);
+
+      const handler = (data: { x: number; y: number; playerId: string }) => {
+        clearTimeout(timer);
+        host.off(EVENTS.inputPointer, handler);
+        resolve(data);
+      };
+
+      host.on(EVENTS.inputPointer, handler);
+    }
+  );
+
+  player.emit(EVENTS.inputPointer, { x: 0.4, y: -0.3 });
+
+  const relayed = await pointerPromise;
+
+  expect(relayed).toEqual({
+    x: 0.4,
+    y: -0.3,
+    playerId: joined.playerId,
+  });
+ });
+
+
+it("relays only the latest pointer sample when updates arrive rapidly", async () => {
+  const host = await connectClient();
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const player = await connectClient();
+  const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "Pointer",
+    color: "orange",
+  });
+  if (!joined.ok) throw new Error(joined.error);
+
+  await emitAck<Ack>(player, EVENTS.playerStatus, {
+    motionReady: true,
+    portrait: true,
+  });
+
+  const playingPromise = waitForRoomState(
+    host,
+    (state) => state.state === "playing",
+    4000
+  );
+
+  const started = await emitAck<Ack>(host, EVENTS.roomStart, {
+    game: "fruit-slash",
+  });
+  expect(started.ok).toBe(true);
+
+  await playingPromise;
+
+  const firstPointerPromise = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      host.off(EVENTS.inputPointer, handler);
+      reject(new Error("Timed out waiting for first pointer"));
+    }, 1000);
+
+    const handler = () => {
+      clearTimeout(timer);
+      host.off(EVENTS.inputPointer, handler);
+      resolve();
+    };
+
+    host.on(EVENTS.inputPointer, handler);
+  });
+
+  player.emit(EVENTS.inputPointer, { x: 0.1, y: 0.1 });
+  await firstPointerPromise;
+
+  const received: Array<{ x: number; y: number; playerId: string }> = [];
+
+  let resolveSecond!: () => void;
+
+  const secondPointerPromise = new Promise<void>((resolve) => {
+    resolveSecond = resolve;
+  });
+
+  const handler = (data: { x: number; y: number; playerId: string }) => {
+    received.push(data);
+    if (received.length === 1) resolveSecond();
+  };
+
+  host.on(EVENTS.inputPointer, handler);
+
+  player.emit(EVENTS.inputPointer, { x: 0.2, y: 0.2 });
+  player.emit(EVENTS.inputPointer, { x: 0.4, y: 0.4 });
+  player.emit(EVENTS.inputPointer, { x: 0.8, y: -0.6 });
+
+  await Promise.race([
+    secondPointerPromise,
+    waitMs(1000).then(() => {
+      throw new Error("Timed out waiting for latest pointer sample");
+    }),
+  ]);
+
+  await waitMs(60);
+  host.off(EVENTS.inputPointer, handler);
+
+  expect(received).toHaveLength(1);
+  expect(received[0]).toEqual({
+    x: 0.8,
+    y: -0.6,
+    playerId: joined.playerId,
+  });
+});
+
+it("relays pointer updates independently for multiple players", async () => {
+  const host = await connectClient();
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const playerA = await connectClient();
+  const playerB = await connectClient();
+
+  const joinedA = await emitAck<JoinAck>(playerA, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "PlayerA",
+    color: "orange",
+  });
+  if (!joinedA.ok) throw new Error(joinedA.error);
+
+  const joinedB = await emitAck<JoinAck>(playerB, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "PlayerB",
+    color: "sky",
+  });
+  if (!joinedB.ok) throw new Error(joinedB.error);
+
+  for (const player of [playerA, playerB]) {
+    const ready = await emitAck<Ack>(player, EVENTS.playerStatus, {
+      motionReady: true,
+      portrait: true,
+    });
+    expect(ready.ok).toBe(true);
+  }
+
+  const playingPromise = waitForRoomState(
+    host,
+    (state) => state.state === "playing",
+    4000
+  );
+
+  const started = await emitAck<Ack>(host, EVENTS.roomStart, {
+    game: "fruit-slash",
+  });
+  expect(started.ok).toBe(true);
+
+  await playingPromise;
+
+  const received: Array<{ x: number; y: number; playerId: string }> = [];
+
+  const bothReceived = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      host.off(EVENTS.inputPointer, handler);
+      reject(new Error("Timed out waiting for both pointer relays"));
+    }, 1500);
+
+    const handler = (data: { x: number; y: number; playerId: string }) => {
+      received.push(data);
+
+      if (received.length === 2) {
+        clearTimeout(timer);
+        host.off(EVENTS.inputPointer, handler);
+        resolve();
+      }
+    };
+
+    host.on(EVENTS.inputPointer, handler);
+  });
+
+  playerA.emit(EVENTS.inputPointer, { x: 0.3, y: 0.2 });
+  playerB.emit(EVENTS.inputPointer, { x: -0.4, y: 0.5 });
+
+  await bothReceived;
+
+  expect(received).toHaveLength(2);
+  expect(received).toContainEqual({
+    x: 0.3,
+    y: 0.2,
+    playerId: joinedA.playerId,
+  });
+  expect(received).toContainEqual({
+    x: -0.4,
+    y: 0.5,
+    playerId: joinedB.playerId,
+  });
+});
+
+it("cancels a pending pointer relay when the player disconnects", async () => {
+  const host = await connectClient();
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const player = await connectClient();
+  const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "Pointer",
+    color: "orange",
+  });
+  if (!joined.ok) throw new Error(joined.error);
+
+  await emitAck<Ack>(player, EVENTS.playerStatus, {
+    motionReady: true,
+    portrait: true,
+  });
+
+  const playingPromise = waitForRoomState(
+    host,
+    (state) => state.state === "playing",
+    4000
+  );
+
+  const started = await emitAck<Ack>(host, EVENTS.roomStart, {
+    game: "fruit-slash",
+  });
+  expect(started.ok).toBe(true);
+
+  await playingPromise;
+
+  const received: Array<{ x: number; y: number; playerId: string }> = [];
+
+  let resolveFirst!: () => void;
+  const firstRelay = new Promise<void>((resolve) => {
+    resolveFirst = resolve;
+  });
+
+  const handler = (data: { x: number; y: number; playerId: string }) => {
+    received.push(data);
+    if (received.length === 1) resolveFirst();
+  };
+
+  host.on(EVENTS.inputPointer, handler);
+
+  // First sample is relayed and starts the throttle interval.
+  player.emit(EVENTS.inputPointer, { x: 0.1, y: 0.1 });
+  await Promise.race([
+    firstRelay,
+    waitMs(1000).then(() => {
+      throw new Error("Timed out waiting for first pointer relay");
+    }),
+  ]);
+
+  // This sample becomes pending because the throttle interval has not elapsed.
+  player.emit(EVENTS.inputPointer, { x: 0.9, y: -0.9 });
+  player.disconnect();
+
+  // Allow the server to process the disconnect and the pending timer window.
+  await waitMs(100);
+
+  host.off(EVENTS.inputPointer, handler);
+
+  expect(received).toEqual([
+    {
+      x: 0.1,
+      y: 0.1,
+      playerId: joined.playerId,
+    },
+  ]);
+});
+
+
 });
