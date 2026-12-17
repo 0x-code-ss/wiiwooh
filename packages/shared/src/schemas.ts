@@ -27,30 +27,26 @@ export const RoomCreate = z.object({ hostToken: id.optional() }).strict();
 export const RoomSetMode = z.object({ mode: z.enum(MODES) }).strict();
 export const RoomStart = z.object({ game: z.enum(GAMES) }).strict();
 export const RoomKick = z.object({ playerId: id }).strict();
-export const GameResult = z
-  .object({
-    results: z
-      .array(
-        z.object({
-          playerId: id,
-          score: z.number().int().min(-100000).max(100000),
-          disconnected: z.boolean(),
-        }).strict()
-      )
-      .max(MAX_PLAYERS),
-  })
-  .strict()
-  .superRefine((data, ctx) => {
-    const ids = data.results.map((result) => result.playerId);
+const GameResultEntry = z.object({
+  playerId: id,
+  score: z.number().int().min(-100000).max(100000),
+  disconnected: z.boolean(),
+}).strict();
 
-    if (new Set(ids).size !== ids.length) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Duplicate player IDs in results",
-        path: ["results"],
-      });
-    }
-  });
+const GameResults = z.array(GameResultEntry).max(MAX_PLAYERS).superRefine((results, ctx) => {
+  const ids = results.map((result) => result.playerId);
+
+  if (new Set(ids).size !== ids.length) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Duplicate player IDs in results",
+    });
+  }
+});
+
+export const GameResult = z.object({
+  results: GameResults,
+}).strict();
 
 // ---- server -> clients
 export const PlayerPublic = z.object({
@@ -66,6 +62,7 @@ export const RoomStatePayload = z.object({
   mode: z.enum(MODES),
   game: z.enum(GAMES).optional(),
   players: z.array(PlayerPublic).max(MAX_PLAYERS),
+  results: GameResults.optional(),
 }).strict();
 export const PlayerJoined = z.object({ playerId: id, token: id }).strict();
 export const HostStatus = z.object({ connected: z.boolean() }).strict();

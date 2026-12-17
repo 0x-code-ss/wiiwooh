@@ -453,6 +453,167 @@ it("preserves the room when the host reconnects during the grace period", async 
   expect(originalRoom?.hostSocketId).toBe(reconnectedHost.id);
   expect(originalRoom?.hostTimer).toBeUndefined();
 });
+  it("stores game results and broadcasts them to the host and players", async () => {
+    const host = await connectClient();
+    const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+    if (!created.ok) throw new Error(created.error);
+
+    const player = await connectClient();
+    const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+      roomCode: created.code,
+      name: "Results",
+      color: "green",
+    });
+    if (!joined.ok) throw new Error(joined.error);
+
+    const ready = await emitAck<Ack>(player, EVENTS.playerStatus, {
+      motionReady: true,
+      portrait: true,
+    });
+    expect(ready.ok).toBe(true);
+
+    const playingPromise = waitForRoomState(
+      host,
+      (state) => state.state === "playing",
+      4000
+    );
+
+    const started = await emitAck<Ack>(host, EVENTS.roomStart, {
+      game: "fruit-slash",
+    });
+    expect(started.ok).toBe(true);
+    await playingPromise;
+
+    const expectedResults = [
+      {
+        playerId: joined.playerId,
+        score: 100,
+        disconnected: false,
+      },
+    ];
+
+    const hostResultPromise = waitForRoomState(
+      host,
+      (state) => state.state === "results"
+    );
+    const playerResultPromise = waitForRoomState(
+      player,
+      (state) => state.state === "results"
+    );
+
+    const resultAck = await emitAck<Ack>(host, EVENTS.gameResult, {
+      results: expectedResults,
+    });
+
+    expect(resultAck.ok).toBe(true);
+
+    const [hostState, playerState] = await Promise.all([
+      hostResultPromise,
+      playerResultPromise,
+    ]);
+
+    expect(hostState.results).toEqual(expectedResults);
+    expect(playerState.results).toEqual(expectedResults);
+    expect(hostState.game).toBe("fruit-slash");
+  });
+    it("rejects duplicate player IDs in game results", async () => {
+    const host = await connectClient();
+    const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+    if (!created.ok) throw new Error(created.error);
+
+    const player = await connectClient();
+    const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+      roomCode: created.code,
+      name: "Duplicate",
+      color: "green",
+    });
+    if (!joined.ok) throw new Error(joined.error);
+
+    await emitAck<Ack>(player, EVENTS.playerStatus, {
+      motionReady: true,
+      portrait: true,
+    });
+
+    const playingPromise = waitForRoomState(
+      host,
+      (state) => state.state === "playing",
+      4000
+    );
+
+    const started = await emitAck<Ack>(host, EVENTS.roomStart, {
+      game: "fruit-slash",
+    });
+    expect(started.ok).toBe(true);
+    await playingPromise;
+
+    const resultAck = await emitAck<Ack>(host, EVENTS.gameResult, {
+      results: [
+        { playerId: joined.playerId, score: 100, disconnected: false },
+        { playerId: joined.playerId, score: 200, disconnected: false },
+      ],
+    });
+
+    expect(resultAck.ok).toBe(false);
+    expect(rooms.get(created.code)?.phase).toBe("playing");
+  });
+    it("clears stored results when returning to the lobby", async () => {
+    const host = await connectClient();
+    const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+    if (!created.ok) throw new Error(created.error);
+
+    const player = await connectClient();
+    const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+      roomCode: created.code,
+      name: "Lobby",
+      color: "green",
+    });
+    if (!joined.ok) throw new Error(joined.error);
+
+    await emitAck<Ack>(player, EVENTS.playerStatus, {
+      motionReady: true,
+      portrait: true,
+    });
+
+    const playingPromise = waitForRoomState(
+      host,
+      (state) => state.state === "playing",
+      4000
+    );
+
+    const started = await emitAck<Ack>(host, EVENTS.roomStart, {
+      game: "fruit-slash",
+    });
+    expect(started.ok).toBe(true);
+    await playingPromise;
+
+    const resultAck = await emitAck<Ack>(host, EVENTS.gameResult, {
+      results: [
+        { playerId: joined.playerId, score: 100, disconnected: false },
+      ],
+    });
+    expect(resultAck.ok).toBe(true);
+
+    const lobbyPromise = waitForRoomState(
+      host,
+      (state) =>
+        state.state === "lobby" &&
+        state.results === undefined &&
+        state.game === undefined
+    );
+
+    const backAck = await emitAck<Ack>(
+      host,
+      EVENTS.roomBackToLobby,
+      {}
+    );
+    expect(backAck.ok).toBe(true);
+
+    const lobbyState = await lobbyPromise;
+
+    expect(lobbyState.results).toBeUndefined();
+    expect(lobbyState.game).toBeUndefined();
+  });
+
 
 it("relays a player's first pointer sample to the host with the player ID", async () => {
   const host = await connectClient();

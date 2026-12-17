@@ -96,6 +96,7 @@ const schedulePointerRelay = (room: Room, player: Player) => {
     clearTimeout(room.countdownTimer);
     room.phase = "lobby";
     room.game = undefined;
+    room.results = undefined;
     room.active.clear();
     room.players.forEach(clearPendingPointer);
     for (const p of room.players.values()) {
@@ -241,12 +242,13 @@ const schedulePointerRelay = (room: Room, player: Player) => {
       return { ok: true };
     });
 
-    on(EVENTS.gameResult, GameResult, "host", (room) => {
-      room.phase = "results";
-      room.active.clear();
-      broadcast(room);
-      return { ok: true };
-    });
+    on(EVENTS.gameResult, GameResult, "host", (room, data) => {
+  room.results = data.results.map((result) => ({ ...result }));
+  room.phase = "results";
+  room.active.clear();
+  broadcast(room);
+  return { ok: true };
+});
 
     on(EVENTS.roomBackToLobby, Empty, "host", (room) => {
       enterLobby(room);

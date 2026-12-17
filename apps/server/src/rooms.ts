@@ -7,6 +7,7 @@ import {
   type PlayerPublic,
   type RoomPhase,
   type RoomStatePayload,
+  type GameResult as GameResultData,
 } from "@wiiwooh/shared";
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I or O
@@ -34,6 +35,7 @@ export interface Room {
   phase: RoomPhase;
   mode: RoomStatePayload["mode"];
   game?: RoomStatePayload["game"];
+  results?: GameResultData["results"];
   players: Map<string, Player>;
   active: Set<string>; // players who are in the current round
   hostTimer?: NodeJS.Timeout;
@@ -128,4 +130,5 @@ export const snapshot = (room: Room): RoomStatePayload => ({
     motionReady,
     connected,
   })),
+  results: room.results,
 });
