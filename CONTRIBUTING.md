@@ -84,7 +84,7 @@ Failure to follow these **will result in points not being awarded**, even if the
 GitHub fills this in automatically from the template:
 
 ```md
-**Issue :** #<issue_number>
+Issue : #<issue_number>
 
 - If the first line of your description is correct, the bot comments **"Valid PR"**.
 <!-- 
