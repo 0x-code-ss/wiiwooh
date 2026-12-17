@@ -15,8 +15,10 @@ void ActionRelay; // contract is used by the host client; kept imported for late
 export function registerHandlers(
   io: Server,
   rooms: Rooms,
-  slotHoldMs = SLOT_HOLD_LOBBY_MS
-) {  const broadcast = (room: Room) => io.to(room.code).emit(EVENTS.roomState, snapshot(room));
+  slotHoldMs = SLOT_HOLD_LOBBY_MS,
+  hostGraceMs = HOST_GRACE_MS
+) {
+ const broadcast = (room: Room) => io.to(room.code).emit(EVENTS.roomState, snapshot(room));
   const clearPendingPointer = (player: Player) => {
   clearTimeout(player.pointerTimer);
   player.pointerTimer = undefined;
@@ -135,22 +137,49 @@ const schedulePointerRelay = (room: Room, player: Player) => {
     socket.on(EVENTS.roomCreate, (raw: unknown, ack?: unknown) => {
       const p = RoomCreate.safeParse(raw);
       if (!p.success) return reply(ack, { ok: false, error: "invalid_payload" });
+
+      /*const previousRoom = rooms.get(socket.data.roomCode);
+      if (previousRoom) {
+        if (previousRoom.hostSocketId === socket.id) {
+          previousRoom.hostSocketId = null;
+          io.to(previousRoom.code).emit(EVENTS.hostStatus, { connected: false });
+        }
+
+        socket.leave(previousRoom.code);
+        delete socket.data.roomCode;
+      }*/
+
       let room = p.data.hostToken ? rooms.byHostToken(p.data.hostToken) : undefined;
+
       if (room) {
+        const previousHostSocketId = room.hostSocketId;
+
+        if (previousHostSocketId && previousHostSocketId !== socket.id) {
+          const oldHostSocket = io.sockets.sockets.get(previousHostSocketId);
+
+          if (oldHostSocket?.data.roomCode === room.code) {
+            oldHostSocket.leave(room.code);
+            delete oldHostSocket.data.roomCode;
+          }
+        }
+
         clearTimeout(room.hostTimer);
         room.hostTimer = undefined;
         room.hostSocketId = socket.id;
-        
-        if (room.phase !== "lobby") enterLobby(room); // running game aborts to lobby
+
+        if (room.phase !== "lobby") enterLobby(room);
       } else {
         room = rooms.create(socket.id);
       }
+
       socket.data.roomCode = room.code;
       socket.join(room.code);
+
       reply(ack, { ok: true, code: room.code, hostToken: room.hostToken });
       io.to(room.code).emit(EVENTS.hostStatus, { connected: true });
       broadcast(room);
     });
+
 
     // ---------- phone joins or reclaims a slot
     socket.on(EVENTS.playerJoin, (raw: unknown, ack?: unknown) => {
@@ -274,7 +303,7 @@ const schedulePointerRelay = (room: Room, player: Player) => {
 
           room.hostTimer = undefined;
           destroyRoom(room);
-        },  HOST_GRACE_MS);
+        },  hostGraceMs);
 
        room.hostTimer = hostTimer;
         return;

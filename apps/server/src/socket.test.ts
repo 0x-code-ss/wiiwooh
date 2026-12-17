@@ -36,6 +36,7 @@ const waitForRoomState = (
 
 const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const TEST_SLOT_HOLD_MS = 100;
+const TEST_HOST_GRACE_MS = 150;
 
 describe("socket player reconnection cleanup", () => {
   let httpServer: HttpServer;
@@ -62,7 +63,7 @@ describe("socket player reconnection cleanup", () => {
     rooms = new Rooms();
     httpServer = createServer();
     io = new Server(httpServer);
-    registerHandlers(io, rooms, TEST_SLOT_HOLD_MS);
+    registerHandlers(io, rooms, TEST_SLOT_HOLD_MS, TEST_HOST_GRACE_MS);
     await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", () => resolve()));
     const { port } = httpServer.address() as AddressInfo;
     url = ["http:", "//127.0.0.1:", String(port)].join("");
@@ -914,6 +915,73 @@ it("cancels a pending pointer relay when the player disconnects", async () => {
       playerId: joined.playerId,
     },
   ]);
+});
+
+it("destroys the room when the host grace period expires", async () => {
+  const host = await connectClient();
+  const player = await connectClient();
+
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "PlayerOne",
+    color: "sky",
+  });
+  expect(joined.ok).toBe(true);
+
+  const roomClosed = new Promise<{ code: string; message: string }>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out waiting for room_closed")), 1000);
+    player.once(EVENTS.error, (error) => {
+      clearTimeout(timer);
+      resolve(error);
+    });
+  });
+
+  host.disconnect();
+
+  const error = await roomClosed;
+
+  expect(error.code).toBe("room_closed");
+  expect(rooms.get(created.code)).toBeUndefined();
+});
+
+it("keeps a host-only room alive while the host is connected", async () => {
+  const host = await connectClient();
+
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  await waitMs(TEST_HOST_GRACE_MS * 2);
+
+  const room = rooms.get(created.code);
+  expect(room).toBeDefined();
+  expect(room?.hostSocketId).toBe(host.id);
+  expect(room?.players.size).toBe(0);
+});
+
+it("keeps the room alive when all players disconnect but the host remains", async () => {
+  const host = await connectClient();
+  const player = await connectClient();
+
+  const created = await emitAck<CreateAck>(host, EVENTS.roomCreate, {});
+  if (!created.ok) throw new Error(created.error);
+
+  const joined = await emitAck<JoinAck>(player, EVENTS.playerJoin, {
+    roomCode: created.code,
+    name: "PlayerOne",
+    color: "sky",
+  });
+  expect(joined.ok).toBe(true);
+
+  player.disconnect();
+  await waitMs(TEST_SLOT_HOLD_MS + 50);
+
+  const room = rooms.get(created.code);
+  expect(room).toBeDefined();
+  expect(room?.hostSocketId).toBe(host.id);
+  expect(room?.players.size).toBe(0);
 });
 
 
